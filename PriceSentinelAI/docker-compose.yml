@@ -1,0 +1,69 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: pricesentinel_db
+    environment:
+      POSTGRES_USER: sentinel
+      POSTGRES_PASSWORD: sentinelpassword
+      POSTGRES_DB: pricesentinel
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: pricesentinel_redis
+    ports:
+      - "6379:6379"
+  api:
+    build: .
+    container_name: pricesentinel_api
+    command: ./entrypoint.sh
+    ports:
+      - "8000:8000"
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - DATABASE_URL=postgresql://sentinel:sentinelpassword@postgres:5432/pricesentinel
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+    volumes:
+      - .:/app
+
+  celery_worker:
+    build: .
+    container_name: pricesentinel_worker
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - DATABASE_URL=postgresql://sentinel:sentinelpassword@postgres:5432/pricesentinel
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    volumes:
+      - .:/app
+
+  celery_beat:
+    build: .
+    container_name: pricesentinel_beat
+    command: celery -A src.celery_app beat --loglevel=info
+    environment:
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - DATABASE_URL=postgresql://sentinel:sentinelpassword@postgres:5432/pricesentinel
+    depends_on:
+      - redis
+      - postgres
+    restart: unless-stopped
+    volumes:
+      - .:/app
+
+volumes:
+  postgres_data:
